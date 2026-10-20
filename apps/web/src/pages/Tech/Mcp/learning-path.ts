@@ -4,6 +4,8 @@
  */
 export const learningPath = {
   label: 'MCP',
+  mountPath: '/tech/ai-agent/mcp',
+  menuOrder: 65,
   description:
     '按协议定位、参与角色、会话生命周期、能力原语、传输、授权与实现验证学习 MCP，目标是能设计并审查一次完整集成。',
   steps: [

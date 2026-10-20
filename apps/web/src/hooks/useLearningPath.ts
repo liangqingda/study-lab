@@ -86,7 +86,17 @@ export const useLearningPath = (): LearningPathInfo | null => {
       return null;
     }
 
-    const categoryPath = `/${realm}/${category}`;
+    const categoryPath = Object.keys(learningPaths)
+      .filter((key) => pathname === key || pathname.startsWith(`${key}/`))
+      .reduce(
+        (longest, key) => (key.length > longest.length ? key : longest),
+        '',
+      );
+
+    if (!categoryPath) {
+      return null;
+    }
+
     const config = (learningPaths as Partial<Record<string, RawLearningPath>>)[
       categoryPath
     ];

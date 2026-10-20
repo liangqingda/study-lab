@@ -24,8 +24,14 @@ const DemoRoutes = () => {
   return (
     <Routes>
       <Route element={<Navigate replace to={defaultLandingPath} />} path="/" />
-      {demoRoutes.map(({ Component, path }) => (
-        <Route element={<Component />} key={path} path={path} />
+      {demoRoutes.map(({ Component, path, redirectTo }) => (
+        <Route
+          element={
+            redirectTo ? <Navigate replace to={redirectTo} /> : <Component />
+          }
+          key={path}
+          path={path}
+        />
       ))}
       <Route element={<NotFound />} path="*" />
     </Routes>

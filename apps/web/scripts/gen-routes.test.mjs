@@ -80,6 +80,109 @@ test('没有 Demo 的技术也能有完整学习路径', () =>
     assert.equal(menus['/tech'][0].children[0].path, '/tech/example');
   }));
 
+test('学习主题独立进入侧边栏，MCP 迁入后旧地址继续跳转且阶段 id 不变', () =>
+  fixture(async (root, put) => {
+    await put(
+      'Tech/AiAgent/learning-path.ts',
+      `export const learningPath = ${JSON.stringify({
+        label: 'AI Agent',
+        topics: [
+          {
+            slug: 'foundations',
+            label: '开发基础',
+            description: '基础',
+            steps: [step('agent-foundations')],
+          },
+          {
+            slug: 'rag',
+            label: 'RAG',
+            description: '检索',
+            steps: [step('agent-retrieval')],
+          },
+        ],
+      })};`,
+    );
+    await put(
+      'Tech/Mcp/Intro/index.tsx',
+      "import ConceptPageLayout from '@/components/ConceptPageLayout'; export default ConceptPageLayout;",
+    );
+    await put(
+      'Tech/Mcp/learning-path.ts',
+      `export const learningPath = ${JSON.stringify({
+        label: 'MCP',
+        description: '协议',
+        mountPath: '/tech/ai-agent/mcp',
+        menuOrder: 5,
+        steps: [step('mcp-purpose')],
+      })};`,
+    );
+    const { sidebarMenusByTopLevel: menus, output } =
+      await generateRoutes(root);
+    assert.deepEqual(
+      menus['/tech'].map((item) => item.label),
+      ['ai-agent'],
+    );
+    assert.deepEqual(
+      menus['/tech'][0].children.map(({ label, path }) => ({ label, path })),
+      [
+        { label: '开发基础', path: '/tech/ai-agent/foundations' },
+        { label: 'MCP', path: '/tech/ai-agent/mcp' },
+        { label: 'RAG', path: '/tech/ai-agent/rag' },
+      ],
+    );
+    assert.match(
+      output,
+      /path: "\/tech\/ai-agent",[\s\S]*?redirectTo: "\/tech\/ai-agent\/foundations"/,
+    );
+    for (const oldPath of ['/tech/mcp', '/tech/mcp/intro']) {
+      assert(output.includes(`path: "${oldPath}"`));
+    }
+    assert.equal(
+      (output.match(/redirectTo: "\/tech\/ai-agent\/mcp"/g) ?? []).length,
+      2,
+    );
+    const paths = await readFile(
+      path.join(root, 'src/generated/learning-paths.ts'),
+      'utf8',
+    );
+    assert.match(paths, /"\/tech\/ai-agent\/rag"/);
+    assert.match(paths, /agent-retrieval/);
+    assert.match(paths, /mcp-purpose/);
+    assert(!paths.includes('"/tech/mcp"'));
+  }));
+
+test('拒绝重复或越界的学习主题路由', () =>
+  fixture(async (root, put) => {
+    for (const slug of ['../rag', '']) {
+      await put(
+        'Tech/AiAgent/learning-path.ts',
+        `export const learningPath = ${JSON.stringify({
+          topics: [
+            {
+              slug,
+              label: 'RAG',
+              description: '检索',
+              steps: [step('retrieval')],
+            },
+          ],
+        })};`,
+      );
+      await assert.rejects(generateRoutes(root), /无效的学习主题路由/);
+    }
+    await put(
+      'Tech/AiAgent/learning-path.ts',
+      `export const learningPath = ${JSON.stringify({
+        topics: ['first', 'second'].map((id) => ({
+          slug: 'rag',
+          label: 'RAG',
+          description: '检索',
+          steps: [step(id)],
+        })),
+      })};`,
+    );
+    await assert.rejects(generateRoutes(root), /路由冲突/);
+  }));
+
 test('已有概念内容不出现在 Demo 菜单，不要求成为大纲步骤', () =>
   fixture(async (root, put) => {
     await put(

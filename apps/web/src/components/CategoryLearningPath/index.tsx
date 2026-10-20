@@ -114,7 +114,12 @@ const CategoryLearningPath = () => {
                 shadow="none"
                 withBorder
               >
-                <Group align="flex-start" justify="space-between" wrap="nowrap">
+                <Group
+                  align="flex-start"
+                  className={styles.stepRow}
+                  justify="space-between"
+                  wrap="nowrap"
+                >
                   <Group align="flex-start" gap="md" wrap="nowrap">
                     <span
                       aria-hidden="true"
@@ -127,7 +132,7 @@ const CategoryLearningPath = () => {
                       )}
                     </span>
                     <div className={styles.stepBody}>
-                      <Group gap="sm" wrap="nowrap">
+                      <Group className={styles.stepMeta} gap="sm" wrap="nowrap">
                         <Badge
                           color={step.kind === 'lab' ? 'teal' : 'gray'}
                           size="sm"

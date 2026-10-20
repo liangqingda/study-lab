@@ -300,7 +300,7 @@ const createSidebarMenus = (topLevelRoutes) => {
     return secondLevelRouteGroups.get(secondLevelSegment);
   };
 
-  for (const route of topLevelRoutes) {
+  for (const route of topLevelRoutes.filter((item) => !item.redirectTo)) {
     const [, secondLevelSegment] = route.segments;
 
     if (!secondLevelSegment) {
@@ -351,7 +351,11 @@ const createSidebarMenus = (topLevelRoutes) => {
             : []),
           ...thirdLevelRoutes
             .filter((page) => !page.conceptOnly)
-            .sort(compareSegments)
+            .sort(
+              (left, right) =>
+                (left.menuOrder ?? Infinity) - (right.menuOrder ?? Infinity) ||
+                compareSegments(left, right),
+            )
             .map((thirdLevelRoute) => ({
               key: thirdLevelRoute.menuKey,
               label: thirdLevelRoute.label,
@@ -372,7 +376,7 @@ const formatRoutes = (routes) => {
     path: ${jsString(route.path)},
     menuKey: ${jsString(route.menuKey)},
     topLevelKey: ${jsString(route.topLevelKey)},
-    label: ${jsString(route.label)},
+    label: ${jsString(route.label)},${route.redirectTo ? `\n    redirectTo: ${jsString(route.redirectTo)},` : ''}
     Component: ${route.importName},
   }`,
   );
@@ -470,65 +474,116 @@ export const generateRoutes = async (projectRoot = rootDir) => {
     const loaded = await import(
       `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
     );
-    const learningPath = structuredClone(loaded.learningPath);
-    if (
-      !learningPath?.label ||
-      !learningPath.description ||
-      !learningPath.steps?.length
-    ) {
-      throw new Error(
-        `${categoryPath}: 学习路径必须包含名称、说明与独立学习阶段`,
-      );
+    const categoryConfig = structuredClone(loaded.learningPath);
+    const topicConfigs = categoryConfig?.topics ?? [categoryConfig];
+    if (!topicConfigs.length) {
+      throw new Error(`${categoryPath}: 主题列表不能为空`);
     }
-    for (const step of learningPath.steps) {
-      if (step.contentFile) {
-        const categoryDirectory = path.join(
-          pagesDir,
-          config.realm,
-          config.category,
-        );
-        const notePath = path.resolve(categoryDirectory, step.contentFile);
-        if (
-          !notePath.startsWith(`${categoryDirectory}${path.sep}`) ||
-          !notePath.endsWith('.md')
-        ) {
-          throw new Error(
-            `${categoryPath}: 笔记必须是本分类内的 Markdown 文件`,
-          );
-        }
-        step.content = await readFile(notePath, 'utf8');
-        delete step.contentFile;
-      }
-
+    for (const [topicIndex, learningPath] of topicConfigs.entries()) {
+      const learningPathRoute = categoryConfig.topics
+        ? `${categoryPath}/${learningPath.slug}`
+        : (learningPath?.mountPath ?? categoryPath);
       if (
-        !step.id ||
-        stepIds.has(step.id) ||
-        !['concept', 'lab'].includes(step.kind) ||
-        !step.title ||
-        !step.summary ||
-        !step.content?.trim() ||
-        'demo' in step ||
-        'demoPath' in step
+        (categoryConfig.topics &&
+          !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(learningPath.slug ?? '')) ||
+        !/^\/[a-z0-9-]+\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/.test(learningPathRoute)
+      ) {
+        throw new Error(`${categoryPath}: 无效的学习主题路由`);
+      }
+      if (
+        !learningPath?.label ||
+        !learningPath.description ||
+        !learningPath.steps?.length
       ) {
         throw new Error(
-          `${categoryPath}: 无效、重复或依赖 Demo 的学习阶段 ${step.id}`,
+          `${categoryPath}: 学习路径必须包含名称、说明与独立学习阶段`,
         );
       }
-      stepIds.add(step.id);
+      for (const step of learningPath.steps) {
+        if (step.contentFile) {
+          const categoryDirectory = path.join(
+            pagesDir,
+            config.realm,
+            config.category,
+          );
+          const notePath = path.resolve(categoryDirectory, step.contentFile);
+          if (
+            !notePath.startsWith(`${categoryDirectory}${path.sep}`) ||
+            !notePath.endsWith('.md')
+          ) {
+            throw new Error(
+              `${categoryPath}: 笔记必须是本分类内的 Markdown 文件`,
+            );
+          }
+          step.content = await readFile(notePath, 'utf8');
+          delete step.contentFile;
+        }
+
+        if (
+          !step.id ||
+          stepIds.has(step.id) ||
+          !['concept', 'lab'].includes(step.kind) ||
+          !step.title ||
+          !step.summary ||
+          !step.content?.trim() ||
+          'demo' in step ||
+          'demoPath' in step
+        ) {
+          throw new Error(
+            `${categoryPath}: 无效、重复或依赖 Demo 的学习阶段 ${step.id}`,
+          );
+        }
+        stepIds.add(step.id);
+      }
+      if (
+        usedRoutePaths.has(learningPathRoute) ||
+        learningPaths[learningPathRoute]
+      )
+        throw new Error(`学习路径路由冲突: ${learningPathRoute}`);
+      learningPaths[learningPathRoute] = {
+        label: learningPath.label,
+        description: learningPath.description,
+        steps: learningPath.steps,
+      };
+      routes.push({
+        importName: 'CategoryLearningPathPage',
+        importPath: '@/components/CategoryLearningPath',
+        isIndexFile: false,
+        label:
+          learningPathRoute === categoryPath ? '学习路径' : learningPath.label,
+        menuOrder: learningPath.menuOrder ?? topicIndex * 10,
+        menuKey: learningPathRoute,
+        path: learningPathRoute,
+        segments: learningPathRoute.split('/').filter(Boolean),
+        topLevelKey: `/${categoryPath.split('/')[1]}`,
+      });
     }
-    learningPaths[categoryPath] = learningPath;
-    if (usedRoutePaths.has(categoryPath))
-      throw new Error(`学习路径路由冲突: ${categoryPath}`);
-    routes.push({
-      importName: 'CategoryLearningPathPage',
-      importPath: '@/components/CategoryLearningPath',
-      isIndexFile: false,
-      label: '学习路径',
-      menuKey: categoryPath,
-      path: categoryPath,
-      segments: categoryPath.split('/').filter(Boolean),
-      topLevelKey: `/${categoryPath.split('/')[1]}`,
-    });
+    const targetPath = categoryConfig.topics
+      ? `${categoryPath}/${topicConfigs[0].slug}`
+      : categoryConfig.mountPath;
+    if (targetPath) {
+      // 保留分类首页与迁移前的概念页地址，导航统一归属新的主题。
+      for (const route of routes.filter(
+        (item) => item.path.startsWith(`${categoryPath}/`) && item.conceptOnly,
+      )) {
+        route.redirectTo = targetPath;
+        route.menuKey = targetPath;
+      }
+      if (usedRoutePaths.has(categoryPath)) {
+        throw new Error(`学习路径路由冲突: ${categoryPath}`);
+      }
+      routes.push({
+        importName: 'CategoryLearningPathPage',
+        importPath: '@/components/CategoryLearningPath',
+        isIndexFile: false,
+        label: categoryConfig.label,
+        menuKey: targetPath,
+        path: categoryPath,
+        redirectTo: targetPath,
+        segments: categoryPath.split('/').filter(Boolean),
+        topLevelKey: `/${categoryPath.split('/')[1]}`,
+      });
+    }
   }
 
   const learningPathsFile = path.join(
@@ -597,6 +652,8 @@ export type DemoRoute = {
   menuKey: string;
   topLevelKey: string;
   label: string;
+  /** 迁移前的地址跳转到当前学习主题。 */
+  redirectTo?: string;
   Component: ComponentType<any>;
 };
 
